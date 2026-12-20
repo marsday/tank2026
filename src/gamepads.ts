@@ -4,8 +4,9 @@ export type PadAction = 'up' | 'down' | 'confirm' | 'back' | 'pause' | 'view' | 
 
 // Standard Gamepad layout, in the same compass order as Dir.
 const dpad = [12, 15, 13, 14]
-const SNAPBACK_MS = 40
-const FIRM_REVERSE = 0.65
+const REVERSE_CONFIRM_MS = 55
+const CENTER_SETTLE_MS = 120
+const STICK_TOLERANCE = 0.1
 const commands = [
   [9, 'pause'],
   [1, 'back'],
@@ -31,7 +32,8 @@ class Controller {
   private blocked = 0
   private stick: Dir | null = null
   private lastDir: Dir | null = null
-  private releasedAt = 0
+  private centeredSince: number | null = null
+  private reversal: { since: number; peak: number } | null = null
   private directions: Dir[] = []
   private dir: Dir | null = null
   private waitForCenter = false
@@ -48,11 +50,49 @@ class Controller {
   reset() {
     // A held confirmation must never become a shot or confirm a second dialog.
     this.blocked = this.buttons
-    this.waitForCenter = this.dir !== null || this.waitForCenter
+    this.waitForCenter = this.dir !== null || this.reversal !== null || this.waitForCenter
     this.dir = null
     this.lastDir = null
+    this.centeredSince = null
+    this.reversal = null
     this.fire = false
     this.tap = { dir: null, fire: false }
+  }
+
+  private direction(pad: Gamepad, now: number): Dir | null {
+    // A stick masked by the D-pad must cross the start threshold again.
+    const digital = this.directions.at(-1)
+    const x = pad.axes[0] ?? 0,
+      y = pad.axes[1] ?? 0
+    this.stick = digital === undefined ? stickDirection(x, y, this.stick) : null
+    const dir = digital ?? this.stick
+    if (dir === null) {
+      this.waitForCenter = false
+      this.centeredSince ??= now
+      this.reversal = null
+      return null
+    }
+    if (this.waitForCenter) return null
+
+    // A spring can cross neutral several times and even report full travel.
+    // Only a settled center makes the next push a fresh start.
+    if (this.centeredSince !== null && now - this.centeredSince >= CENTER_SETTLE_MS) this.lastDir = null
+    this.centeredSince = null
+    if (digital === undefined && this.lastDir !== null && Math.abs(dir - this.lastDir) === 2) {
+      const strength = Math.abs(dir % 2 ? x : y)
+      // A decaying rebound must not count as a sustained push in reverse.
+      if (!this.reversal || strength < this.reversal.peak - STICK_TOLERANCE) {
+        this.reversal = { since: now, peak: strength }
+      }
+      this.reversal.peak = Math.max(this.reversal.peak, strength)
+      if (now - this.reversal.since < REVERSE_CONFIRM_MS) {
+        this.stick = null
+        return null
+      }
+    }
+    this.reversal = null
+    this.lastDir = dir
+    return dir
   }
 
   sample(pad: Gamepad, now: number): PadAction | null {
@@ -73,29 +113,10 @@ class Controller {
       if (pressed & (1 << dpad[i])) this.directions.push(i as Dir)
     }
     const previous = this.dir
-    if (previous !== null) {
-      this.lastDir = previous
-      this.releasedAt = now
-    }
-    // A stick masked by the D-pad must cross the start threshold again.
-    const digital = this.directions.at(-1)
-    const x = pad.axes[0] ?? 0,
-      y = pad.axes[1] ?? 0
-    this.stick = digital === undefined ? stickDirection(x, y, this.stick) : null
-    // The spring can overshoot even after a neutral sample. Filter before
-    // buffering taps so a short rebound can't turn a tank on its firing tick.
-    if (
-      this.stick !== null &&
-      this.lastDir !== null &&
-      Math.abs(this.stick - this.lastDir) === 2 &&
-      now - this.releasedAt < SNAPBACK_MS &&
-      Math.abs(this.stick % 2 ? x : y) < FIRM_REVERSE
-    )
-      this.stick = null
-    const raw = digital ?? this.stick
-    if (raw === null) this.waitForCenter = false
-    this.dir = this.waitForCenter ? null : raw
-    if (this.dir !== null) this.tap.dir = this.dir
+    this.dir = this.direction(pad, now)
+    // Buffer new taps only. Repeated samples of a held stick must not move
+    // the tank an extra tick when it is released between simulation ticks.
+    if (this.dir !== null && this.dir !== previous) this.tap.dir = this.dir
 
     for (const [index, command] of commands) if (pressed & (1 << index)) return command
     if (this.dir !== previous && this.dir === 0) return 'up'

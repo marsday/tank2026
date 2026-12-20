@@ -81,8 +81,10 @@ test('Gamepads · a stick bouncing back on the next firing tick cannot reverse t
 test('Gamepads · a brief opposite deflection between ticks never becomes a buffered turn', () => {
   for (const dir of [0, 1, 2, 3]) {
     const input = new Gamepads()
-    input.poll([pad(0)])
-    const move = (amount, buttons = []) => input.poll([pad(0, buttons, DX[dir] * amount, DZ[dir] * amount)])
+    let now = 0
+    const move = (amount, buttons = []) =>
+      input.poll([pad(0, buttons, DX[dir] * amount, DZ[dir] * amount)], 1, (now += 5))
+    move(0)
     move(1)
     assert.equal(input.read(0).dir, dir)
     move(0.3)
@@ -92,8 +94,54 @@ test('Gamepads · a brief opposite deflection between ticks never becomes a buff
     assert.deepEqual(input.read(0), { dir: null, fire: true })
     assert.deepEqual(input.read(0), idle)
     move(1)
+    assert.equal(input.read(0).dir, dir)
+    move(1)
     move(-1, [0])
-    assert.deepEqual(input.read(0), { dir: (dir + 2) % 4, fire: true })
+    move(0)
+    assert.deepEqual(input.read(0), { dir: null, fire: true })
+    assert.deepEqual(input.read(0), idle)
+  }
+})
+
+test('Gamepads · releasing after two seconds of driving stops without turning in all four directions', () => {
+  const lanes = [
+    [0.5, 10.5],
+    [0.5, 7.5],
+    [0.5, 0.5],
+    [14.5, 7.5],
+  ]
+  for (const [dir, [x, z]] of lanes.entries()) {
+    for (const rebound of [
+      [-1],
+      [0, -0.94, -0.77, -0.64, -0.5, -0.43],
+      [-0.9, 0, -1, -0.92, 0, -0.6],
+      [0, 0, 0, 0, -0.57],
+    ]) {
+      const game = createGame()
+      game.warnings = []
+      game.spawnCooldown = 10000
+      const tank = game.tanks[0]
+      tank.x = x
+      tank.z = z
+      const input = new Gamepads()
+      input.poll([pad(0)], 1, 0)
+      const drive = (amount) => {
+        const controller = pad(0, [], DX[dir] * amount, DZ[dir] * amount)
+        const { action } = input.poll([controller], 1, ((game.tick + 1) * 1000) / 60)
+        step(game, [input.read(0)])
+        return action
+      }
+      for (let i = 0; i < 120; i++) drive(1)
+      assert.equal(tank.moving, true)
+      assert.equal(tank.dir, dir)
+      const stop = [tank.x, tank.z]
+      for (const amount of [...rebound, 0, 0]) {
+        assert.equal(drive(amount), null)
+        assert.equal(tank.dir, dir)
+        assert.equal(tank.moving, false)
+        assert.deepEqual([tank.x, tank.z], stop)
+      }
+    }
   }
 })
 
@@ -109,7 +157,7 @@ test('Gamepads · the D-pad masks a drifting stick without transferring its dire
   assert.deepEqual(input.read(0), { dir: 2, fire: true })
 })
 
-test('Gamepads · snapback across neutral is ignored but sustained, firm and perpendicular turns work', () => {
+test('Gamepads · stick reversals need a steady push, right-angle turns and fresh starts are immediate', () => {
   const input = new Gamepads()
   const sample = (time, y, x = 0, buttons = []) => {
     input.poll([pad(0, buttons, x, y)], 1, time)
@@ -119,9 +167,30 @@ test('Gamepads · snapback across neutral is ignored but sustained, firm and per
   assert.equal(sample(5, -1).dir, 0)
   assert.equal(sample(17, 0).dir, null)
   assert.deepEqual(sample(25, 0.48, 0, [7]), { dir: null, fire: true })
-  assert.equal(sample(70, 0.48).dir, 2)
-  assert.deepEqual(sample(80, -0.9, 0, [0]), { dir: 0, fire: true })
-  assert.equal(sample(90, 0, 0.45).dir, 1)
+  assert.equal(sample(70, 0.48).dir, null)
+  assert.equal(sample(80, 0.48).dir, 2)
+  assert.deepEqual(sample(90, -0.9, 0, [0]), { dir: null, fire: true })
+  assert.deepEqual(sample(145, -1, 0, [0]), { dir: 0, fire: true })
+  assert.equal(sample(155, 0, 0.45).dir, 1)
+  assert.equal(sample(165, 0).dir, null)
+  assert.equal(sample(300, 0, -1).dir, 3)
+})
+
+test('Gamepads · pending reversals are independent for each player and cleared on reset', () => {
+  const input = new Gamepads()
+  const sample = (time, y, x) => {
+    input.poll([pad(0, [], 0, y), pad(1, [], x)], 2, time)
+    return [input.read(0).dir, input.read(1).dir]
+  }
+  sample(0, 0, 0)
+  assert.deepEqual(sample(20, -1, 1), [0, 1])
+  assert.deepEqual(sample(60, 1, -1), [null, null])
+  assert.deepEqual(sample(90, 0, -1), [null, null])
+  assert.deepEqual(sample(120, 1, -1), [null, 3])
+  input.reset()
+  assert.deepEqual(sample(200, 1, -1), [null, null])
+  assert.deepEqual(sample(220, 0, 0), [null, null])
+  assert.deepEqual(sample(240, 1, -1), [2, 3])
 })
 
 test('Gamepads · a tap between ticks fires once, held trigger keeps firing', () => {
