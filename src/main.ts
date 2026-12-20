@@ -190,20 +190,24 @@ function act(id: string) {
 function down(code: string) {
   if (!held.has(code)) {
     held.add(code)
+    pressed.delete(code)
     pressed.add(code)
   }
 }
+function latestDirection(keys: Set<string>, directions: string[]): Dir | null {
+  let dir: Dir | null = null
+  for (const code of keys) {
+    const at = directions.indexOf(code)
+    if (at >= 0) dir = at as Dir
+  }
+  return dir
+}
 function playerInputs(): Input[] {
-  // Preserve a quick tap until at least one simulation step has seen it.
-  const active = new Set([...held, ...pressed])
   const inputs = movement.map((directions, i) => {
-    let dir: Dir | null = null
-    for (const code of active) {
-      const at = directions.indexOf(code)
-      if (at >= 0) dir = at as Dir
-    }
+    // A released tap must not override a direction still held on either device.
     const pad = gamepads.read(i)
-    return { dir: dir ?? pad.dir, fire: active.has(firing[i]) || pad.fire }
+    const dir = latestDirection(held, directions) ?? pad.dir ?? latestDirection(pressed, directions)
+    return { dir, fire: held.has(firing[i]) || pressed.has(firing[i]) || pad.fire }
   })
   pressed.clear()
   return inputs

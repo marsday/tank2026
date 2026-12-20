@@ -4,6 +4,8 @@ export type PadAction = 'up' | 'down' | 'confirm' | 'back' | 'pause' | 'view' | 
 
 // Standard Gamepad layout, in the same compass order as Dir.
 const dpad = [12, 15, 13, 14]
+const SNAPBACK_MS = 40
+const FIRM_REVERSE = 0.65
 const commands = [
   [9, 'pause'],
   [1, 'back'],
@@ -15,10 +17,11 @@ const commands = [
 function stickDirection(x: number, y: number, previous: Dir | null): Dir | null {
   const dx = Math.abs(x),
     dy = Math.abs(y)
-  // Hysteresis both at rest and near the diagonal prevents jitter and menu repeats.
-  if (Math.max(dx, dy) < (previous === null ? 0.4 : 0.26)) return null
+  // Near a diagonal, keep the previous axis. Only the same signed direction
+  // can use the lower release threshold, never a rebound across the center.
   const horizontal = Math.abs(dx - dy) < 0.1 && previous !== null ? previous % 2 === 1 : dx > dy
-  return horizontal ? (x > 0 ? 1 : 3) : y > 0 ? 2 : 0
+  const dir = horizontal ? (x > 0 ? 1 : 3) : y > 0 ? 2 : 0
+  return (horizontal ? dx : dy) >= (dir === previous ? 0.26 : 0.4) ? dir : null
 }
 
 class Controller {
@@ -27,6 +30,8 @@ class Controller {
   private buttons = 0
   private blocked = 0
   private stick: Dir | null = null
+  private lastDir: Dir | null = null
+  private releasedAt = 0
   private directions: Dir[] = []
   private dir: Dir | null = null
   private waitForCenter = false
@@ -36,7 +41,7 @@ class Controller {
   constructor(pad: Gamepad) {
     this.index = pad.index
     this.id = pad.id
-    this.sample(pad)
+    this.sample(pad, 0)
     this.reset()
   }
 
@@ -45,11 +50,12 @@ class Controller {
     this.blocked = this.buttons
     this.waitForCenter = this.dir !== null || this.waitForCenter
     this.dir = null
+    this.lastDir = null
     this.fire = false
     this.tap = { dir: null, fire: false }
   }
 
-  sample(pad: Gamepad): PadAction | null {
+  sample(pad: Gamepad, now: number): PadAction | null {
     let buttons = 0
     for (let i = 0; i < 16; i++) {
       const button = pad.buttons[i]
@@ -61,15 +67,33 @@ class Controller {
     this.fire = !!(buttons & ~this.blocked & ((1 << 0) | (1 << 7)))
     this.tap.fire ||= this.fire
 
-    this.stick = stickDirection(pad.axes[0] ?? 0, pad.axes[1] ?? 0, this.stick)
     // The newest direction wins. For simultaneous presses, prefer north, east, south, west.
     this.directions = this.directions.filter((dir) => buttons & (1 << dpad[dir]))
     for (let i = dpad.length - 1; i >= 0; i--) {
       if (pressed & (1 << dpad[i])) this.directions.push(i as Dir)
     }
-    const raw = this.directions.at(-1) ?? this.stick
-    if (raw === null) this.waitForCenter = false
     const previous = this.dir
+    if (previous !== null) {
+      this.lastDir = previous
+      this.releasedAt = now
+    }
+    // A stick masked by the D-pad must cross the start threshold again.
+    const digital = this.directions.at(-1)
+    const x = pad.axes[0] ?? 0,
+      y = pad.axes[1] ?? 0
+    this.stick = digital === undefined ? stickDirection(x, y, this.stick) : null
+    // The spring can overshoot even after a neutral sample. Filter before
+    // buffering taps so a short rebound can't turn a tank on its firing tick.
+    if (
+      this.stick !== null &&
+      this.lastDir !== null &&
+      Math.abs(this.stick - this.lastDir) === 2 &&
+      now - this.releasedAt < SNAPBACK_MS &&
+      Math.abs(this.stick % 2 ? x : y) < FIRM_REVERSE
+    )
+      this.stick = null
+    const raw = digital ?? this.stick
+    if (raw === null) this.waitForCenter = false
     this.dir = this.waitForCenter ? null : raw
     if (this.dir !== null) this.tap.dir = this.dir
 
@@ -112,7 +136,7 @@ export class Gamepads {
     return this.slots[player]?.read() ?? { dir: null, fire: false }
   }
 
-  poll(pads: readonly (Gamepad | null)[], players = 2) {
+  poll(pads: readonly (Gamepad | null)[], players = 2, now = performance.now()) {
     let action: PadAction | null = null,
       source = 0,
       changed = false
@@ -128,7 +152,7 @@ export class Gamepads {
         changed = true
         continue
       }
-      const command = controller.sample(available.splice(j, 1)[0])
+      const command = controller.sample(available.splice(j, 1)[0], now)
       if (command && (!action || command === 'pause')) {
         action = command
         source = i
