@@ -1,0 +1,180 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="drydock-sightline" lang="zh-CN">
+  <style>
+    #drydock-sightline {
+      --paper: var(--background, Canvas);
+      --ink: var(--foreground, CanvasText);
+      --blue-tank: var(--viz-series-1, light-dark(hsl(211 80% 46%),hsl(207 95% 72%)));
+      --amber-tank: var(--viz-series-2, light-dark(hsl(23 90% 46%),hsl(27 96% 66%)));
+      --sea: var(--viz-series-6, light-dark(teal,turquoise));
+      --brick: var(--red, light-dark(firebrick,salmon));
+      --rule: color-mix(in srgb,var(--ink) 16%,var(--paper));
+      color:var(--ink); display:grid; gap:12px; min-width:0; color-scheme:light dark;
+    }
+    #drydock-sightline svg { display:block; width:100%; overflow:visible }
+    #drydock-sightline .readings { display:flex; flex-wrap:wrap; gap:6px 20px; justify-content:space-between; font-variant-numeric:tabular-nums }
+    #drydock-sightline[data-standalone] { max-width:736px; margin:4% auto; font:15px/1.5 system-ui,sans-serif }
+    #drydock-sightline[data-standalone] h3 { margin:0; font-weight:500 }
+    #drydock-sightline[data-standalone] .fields { display:flex; flex-wrap:wrap; gap:12px }
+    #drydock-sightline[data-standalone] label { display:grid; flex:1 1 180px; gap:4px }
+    #drydock-sightline[data-standalone] select { font:inherit; min-height:44px; padding:6px }
+  </style>
+  <h3>干船坞 · 中路射界</h3>
+  <div class="viz-controls fields">
+    <label class="form-label">墙体破坏
+      <select class="form-select" name="breach">
+        <option value="intact">完整砖墙</option>
+        <option value="left" selected>偏左射击 2 发</option>
+        <option value="middle">沿中缝射击 2 发</option>
+        <option value="clear">沿中缝射击 4 发</option>
+      </select>
+    </label>
+    <label class="form-label">观察角度
+      <select class="form-select" name="angle">
+        <option value="70">70° 斜俯视</option>
+        <option value="90">90° 正俯视</option>
+      </select>
+    </label>
+  </div>
+  <svg role="img" aria-label="敌车在北，我方在南，中间是一格砖墙，两侧为钢墩"></svg>
+  <div class="readings" aria-live="polite">
+    <span data-width></span><span data-shot></span><span data-tank></span>
+  </div>
+  <script>
+  (() => {
+    const root = document.getElementById('drydock-sightline');
+    const svg = root.querySelector('svg');
+    const breach = root.querySelector('[name=breach]');
+    const angle = root.querySelector('[name=angle]');
+    if (!getComputedStyle(root).getPropertyValue('--background')) {
+      root.dataset.standalone = '';
+      document.documentElement.style.colorScheme = 'light dark';
+      document.title = '干船坞 · 中路射界';
+    }
+    // 关卡 01 的第 4 至 10 列、第 2 至 6 行，局部原点在西北角。
+    const tiles = ['.+...+.','~.....~','~.#+#.~','~.....~','.+...+.'];
+    // 砖块按西北、东北、西南、东南排列。hitZ 为迎弹面的局部坐标。
+    const examples = {
+      intact: {bricks:[1,1,1,1], x:3.25, gap:0, hitZ:3},
+      left:   {bricks:[0,1,0,1], x:3.25, gap:0.5, hitZ:0.9},
+      middle: {bricks:[1,1,0,0], x:3.5,  gap:0, hitZ:2.5},
+      clear:  {bricks:[0,0,0,0], x:3.5,  gap:1, hitZ:0.9}
+    };
+    const paper = 'var(--paper)', ink = 'var(--ink)';
+    const mix = (a,k,b=paper) => `color-mix(in srgb,${a} ${k}%,${b})`;
+    const grey = k => mix(ink,k);
+    const player = 'var(--blue-tank)', target = 'var(--amber-tank)';
+    const ray = mix(player,75,ink);
+    function render() {
+      const w = Math.floor(root.clientWidth);
+      if (!w) return;
+      const {bricks,x,gap,hitZ} = examples[breach.value];
+      const theta = Number(angle.value) * Math.PI / 180;
+      const scale = w / 7.05, dz = scale * Math.sin(theta), dy = scale * Math.cos(theta);
+      const height = Math.ceil(5*dz + 0.84*dy + 5);
+      const sx = a => (a+0.025)*scale;
+      const sy = (z,y=0) => 2 + 0.68*dy + z*dz - y*dy;
+      const f = n => n.toFixed(2);
+      const pt = (a,b,y=0) => `${f(sx(a))},${f(sy(b,y))}`;
+      const items = [];
+      const polygon = (coords,fill,stroke='none',sw=0.8) => items.push(`<polygon points="${coords.join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`);
+      const line = (coords,stroke,sw=1,dash='none') => items.push(`<polyline points="${coords.join(' ')}" stroke="${stroke}" stroke-width="${sw}" fill="none" stroke-dasharray="${dash}" stroke-linejoin="round" stroke-linecap="round"/>`);
+      const label = (a,z,str,anchor='middle') => items.push(`<text x="${f(sx(a))}" y="${f(sy(z))}" text-anchor="${anchor}" dominant-baseline="central" font-size="${w<430?11:13}" fill="${ink}">${str}</text>`);
+      function face(a,b,width,depth,y,fill,stroke='none',cut=0) {
+        polygon([[cut,0],[width-cut,0],[width,cut],[width,depth-cut],[width-cut,depth],[cut,depth],[0,depth-cut],[0,cut]].map(([i,j])=>pt(a+i,b+j,y)),fill,stroke);
+      }
+      function block(a,b,width,depth,low,high,fill,edge,cut=0) {
+        const south=b+depth;
+        if (dy>0.1) {
+          face(a,b,width,depth,low,mix(fill,60,ink),edge,cut);
+          polygon([pt(a,south-cut,low),pt(a+cut,south,low),pt(a+width-cut,south,low),pt(a+width,south-cut,low),pt(a+width,south-cut,high),pt(a,south-cut,high)],mix(fill,70,ink),edge);
+        }
+        face(a,b,width,depth,high,fill,edge,cut);
+      }
+      // 先铺码头石板和两侧水渠，再按由北向南的次序绘制有高度的物件。
+      block(0,0,7,5,-0.14,0,grey(5),grey(27));
+      for(let z=0;z<5;z++) for(let i=0;i<7;i++) {
+        if(tiles[z][i]==='~') {
+          face(i,z,1,1,0,mix('var(--sea)',22));
+          for(let k=0;k<4;k++) {
+            const a=i+0.12+((k*19+z*7)%37)*0.01, b=z+0.14+k*0.23;
+            line([pt(a,b),pt(a+0.12,b),pt(a+0.16,b-0.03),pt(a+0.32,b-0.03)],mix('var(--sea)',60),1.4);
+          }
+          const bank=i===0?0.93:6;
+          face(bank,z,0.07,1,0,grey(22));
+        } else {
+          face(i+0.008,z+0.008,0.984,0.984,0,grey(5+((i+2*z)%3)),grey(14),0.028);
+        }
+      }
+      function brick(a,b) {
+        const top = mix('var(--brick)',49,mix(target,28));
+        block(a+0.012,b+0.012,0.476,0.476,0,0.65,top,mix('var(--brick)',65,ink),0.024);
+        line([pt(a+0.055,b+0.41,0.65),pt(a+0.055,b+0.06,0.65),pt(a+0.43,b+0.06,0.65)],mix(top,56),1.1);
+      }
+      function steel(a,b) {
+        block(a+0.012,b+0.012,0.976,0.976,0,0.65,grey(29),grey(65),0.055);
+        face(a+0.09,b+0.09,0.82,0.82,0.65,grey(18),grey(47),0.08);
+        for (const u of [0.19,0.81]) for(const v of [0.19,0.81]) face(a+u-0.04,b+v-0.04,0.08,0.08,0.65,grey(62),'none',0.018);
+        for(let n=0;n<3;n++) line([pt(a+0.29+n*0.14,b+0.62,0.65),pt(a+0.43+n*0.14,b+0.38,0.65)],grey(46),scale*0.05);
+      }
+      for(let z=0;z<5;z++) for(let i=0;i<7;i++) {
+        if (tiles[z][i]==='#') steel(i,z);
+        if (tiles[z][i]==='+') for(let n=0;n<4;n++) {
+          if(i!==3 || bricks[n]) brick(i+(n%2)*0.5,z+Math.floor(n/2)*0.5);
+        }
+      }
+      function tank(a,b,d,color) {
+        const rim=mix(color,48,ink), fill=mix(color,84);
+        face(a-0.37,b-0.37,0.78,0.8,0,grey(20),'none',0.08);
+        for (const t of [a-0.4,a+0.23]) {
+          block(t,b-0.4,0.17,0.8,0,0.14,grey(62),grey(83),0.04);
+          for(let k=0;k<8;k++) line([pt(t+0.022,b-0.33+k*0.094,0.14),pt(t+0.148,b-0.33+k*0.094,0.14)],grey(35),1.2);
+        }
+        block(a-0.28,b-0.36,0.56,0.72,0.1,0.24,fill,rim,0.064);
+        for(let n=-1;n<=1;n++) face(a-0.11+n*0.038,b-0.29*d,0.22,0.027,0.24,rim);
+        block(a-0.048,b+(d<0?-0.54:0),0.096,0.54,0.29,0.36,fill,rim);
+        block(a-0.074,b+(d<0?-0.56:0.46),0.148,0.10,0.285,0.376,rim,rim,0.016);
+        block(a-0.216,b-0.20,0.432,0.40,0.24,0.43,color,rim,0.094);
+        line([pt(a-0.097,b-0.05*d,0.43),pt(a,b+0.052*d,0.43),pt(a+0.097,b-0.05*d,0.43)],paper,scale*0.04);
+      }
+      tank(x,0.5,1,target);
+      tank(x,4.5,-1,player);
+      // 蓝线表示下一发的射线，圆点为沿途弹体，十字为首次接触。
+      const finish = gap>0 ? 1.14 : hitZ+0.04;
+      line([pt(x,3.93,0.32),pt(x,finish,0.32)],ray,1.9,'6 4');
+      const bulletZ = gap ? 2.5 : (3.93+finish)/2;
+      items.push(`<circle cx="${f(sx(x))}" cy="${f(sy(bulletZ,0.32))}" r="${scale*0.05}" fill="${ray}" stroke="${paper}"/>`);
+      if(!gap) for(const dir of [-1,1]) line([pt(x-0.075,finish-0.075*dir,0.32),pt(x+0.075,finish+0.075*dir,0.32)],ink,2);
+      else line([pt(x-0.07,1.25,0.32),pt(x,1.14,0.32),pt(x+0.07,1.25,0.32)],ray,2);
+      for(const [z,caption] of [[0.5,'靶车'],[4.5,'我方']]) {
+        line([pt(x+0.48,z),pt(4.19,z)],grey(54));
+        label(4.28,z,caption,'start');
+      }
+      for(const side of [-1,1]) line([pt(x+side*0.4,3.96),pt(x+side*0.4,3.2)],grey(50),1,'3 3');
+      svg.setAttribute('viewBox',`0 0 ${w} ${height}`);
+      svg.setAttribute('height',height);
+      svg.innerHTML=items.join('');
+      root.querySelector('[data-width]').textContent=`贯通宽度 ${gap} 格`;
+      root.querySelector('[data-shot]').textContent=gap?'✓ 炮弹穿过':'× 炮弹受阻';
+      root.querySelector('[data-tank]').textContent=gap>=0.8?'✓ 车体可通过（宽 0.8 格）':'× 车体受阻（宽 0.8 格）';
+    }
+    function restore(state) {
+      const values=state?.modelContent;
+      breach.value=Object.hasOwn(examples,values?.breach)?values.breach:'left';
+      angle.value=values?.angle==='90'?'90':'70';
+      render();
+    }
+    root.addEventListener('change',()=>{
+      render();
+      window.openai?.setWidgetState?.({modelContent:{breach:breach.value,angle:angle.value},privateContent:null}).catch(()=>{});
+    });
+    window.addEventListener('openai:set_globals',e=>{
+      const env=e.detail?.globals;
+      if(env && 'widgetState' in env) restore(env.widgetState);
+    });
+    new ResizeObserver(render).observe(root);
+    restore(window.openai?.widgetState);
+  })();
+  </script>
+</div>
