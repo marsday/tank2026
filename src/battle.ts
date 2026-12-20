@@ -2,7 +2,7 @@ import * as T from 'three'
 import { arena } from './arena.ts'
 import { canvasMap, paint, PI, sun, tankModel, type Vehicle } from './models.ts'
 import { firstTarget } from './physics.ts'
-import { STATS } from './levels.ts'
+import { Impacts } from './impacts.ts'
 import { DX, DZ, type Game, type GameEvent, type Tank } from './types.ts'
 
 function sprite(text: string, color: string, ink = '#132535') {
@@ -50,30 +50,62 @@ function vehicle(kind: Vehicle) {
   aura.position.y = 0.07
   aura.visible = kind === 'p1' || kind === 'p2'
   group.add(model.base, halo, tag, light, aura)
-  return { group, model, tag, halo, light }
+  const surfaces: T.MeshStandardMaterial[] = []
+  model.base.traverse((part) => {
+    if (part instanceof T.Mesh && part.material instanceof T.MeshStandardMaterial)
+      surfaces.push(part.material)
+  })
+  return { group, model, tag, halo, light, surfaces }
 }
 
 function bullet(friendly: boolean) {
   const group = new T.Group()
-  const color = friendly ? 0x007dca : 0xea1703
-  const glow = new T.MeshBasicMaterial({ color })
-  const core = new T.Mesh(new T.SphereGeometry(0.065, 8, 6), new T.MeshBasicMaterial({ color: 0xfffed7 }))
-  const outer = new T.Mesh(new T.SphereGeometry(0.103, 8, 6), glow)
-  const trail = new T.Mesh(new T.ConeGeometry(0.081, 0.416, 8), glow)
+  const map = canvasMap(96, 192, (c) => {
+    // The round's centre is at (48,48). The narrow wake fades out behind it.
+    const hot = friendly ? '#25eaff' : '#ff961c'
+    const rim = friendly ? '#005ac2' : '#e51c04'
+    const halo = c.createRadialGradient(48, 48, 9, 48, 48, 48)
+    halo.addColorStop(0, hot)
+    halo.addColorStop(0.34, hot + 'b0')
+    halo.addColorStop(1, hot + '00')
+    c.fillStyle = halo
+    c.fillRect(0, 0, 96, 96)
+    for (const [width, color] of [
+      [19, rim],
+      [13, hot],
+      [6, '#fffedf'],
+    ] as const) {
+      const glow = c.createLinearGradient(0, 48, 0, 192)
+      glow.addColorStop(0, color)
+      glow.addColorStop(0.39, color + 'c3')
+      glow.addColorStop(1, color + '00')
+      c.fillStyle = glow
+      c.beginPath()
+      c.arc(48, 48, width, Math.PI, 2 * Math.PI)
+      c.lineTo(48, 192)
+      c.closePath()
+      c.fill()
+    }
+  })
+  const trail = new T.Mesh(
+    new T.PlaneGeometry(0.6, 1.2),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  )
+  trail.rotation.x = -PI / 2
+  trail.position.z = 0.3
+  trail.renderOrder = 4
+  const core = new T.Mesh(new T.SphereGeometry(0.074, 10, 8), new T.MeshBasicMaterial({ color: 0xffffe8 }))
+  core.position.y = 0.035
   const shadow = new T.Mesh(
     new T.CircleGeometry(0.081, 10),
     new T.MeshBasicMaterial({ color: 0x253944, transparent: true, opacity: 0.56 }),
   )
   shadow.position.y = -0.369
   shadow.rotation.x = -PI / 2
-  core.position.y = 0.08
-  trail.rotation.x = PI / 2
-  trail.position.z = 0.205
-  group.add(shadow, trail, outer, core)
+  group.add(shadow, trail, core)
   return group
 }
 
-type Particle = { mesh: T.Mesh; velocity: T.Vector3; birth: number; ttl: number; scale: number }
 export class Battle {
   private scene = new T.Scene()
   private camera = new T.OrthographicCamera(-10, 10, 6, -6, 0.1, 90)
@@ -90,11 +122,7 @@ export class Battle {
     arrival: ring(0xff3816, 0.391, 0.486),
   }
   private markerPool = new Map<string, T.Object3D[]>()
-  private sparks: Particle[] = []
-  private particleGeo = new T.BoxGeometry(1, 1, 1)
-  private sparkColors = [0xff8535, 0xffdc55, 0xfff8de, 0xc85534, 0x263445, 0x3fefff].map(
-    (color) => new T.MeshBasicMaterial({ color }),
-  )
+  private impacts = new Impacts(this.scene)
   private beaconLight = new T.Mesh(
     new T.ConeGeometry(0.284, 0.965, 12),
     new T.MeshBasicMaterial({ color: 0xfffc94, transparent: true, opacity: 0.51, depthWrite: false }),
@@ -123,8 +151,7 @@ export class Battle {
       this.scene.add(this.floor.base)
     }
     this.beaconPivot.position.set(game.tower.x, 1.012, game.tower.z)
-    this.sparks.forEach((s) => this.scene.remove(s.mesh))
-    this.sparks = []
+    this.impacts.reset()
     this.danger = false
   }
 
@@ -142,33 +169,7 @@ export class Battle {
   }
 
   effects(ev: GameEvent, tick: number) {
-    if (ev.type === 'warning' || ev.type === 'spawn') return
-    const explosion = ['kill', 'tower', 'death'].includes(ev.type)
-    const colors =
-      ev.type === 'brick'
-        ? [3, 3, 1, 4]
-        : ev.type === 'pickup' || ev.type === 'intercept'
-          ? [2, 5]
-          : explosion
-            ? [0, 1, 4, 2]
-            : [1, 2]
-    for (let n = 0; n < (explosion ? 21 : ev.type === 'brick' ? 10 : 4); n++) {
-      const mesh = new T.Mesh(this.particleGeo, this.sparkColors[colors[n % colors.length]])
-      mesh.position.set(ev.x, 0.396, ev.z)
-      const velocity = new T.Vector3(
-        Math.random() - 0.5,
-        Math.random() * 0.72,
-        Math.random() - 0.5,
-      ).multiplyScalar(explosion ? 5 : 3)
-      this.sparks.push({
-        mesh,
-        velocity,
-        birth: tick,
-        ttl: explosion ? 26 : 14,
-        scale: (explosion ? 0.28 : 0.124) * (0.47 + Math.random()),
-      })
-      this.scene.add(mesh)
-    }
+    this.impacts.add(ev, tick)
   }
 
   private place(kind: keyof Battle['markers'], x: number, y: number, z: number) {
@@ -199,8 +200,24 @@ export class Battle {
     group.visible = true
     group.position.set(t.x, 0.012, t.z)
     model.base.rotation.y = (-t.dir * PI) / 2
-    const cooldown = t.kind === 'player' ? (t.boost ? 15 : 24) : STATS[t.kind].interval
-    model.barrel.position.z = 0.142 * Math.max(0, 1 - (cooldown - t.cooldown) / 9)
+    // Move only the rendered assemblies. A quick counter-stroke settles before
+    // even a boosted follow-up shot, independent of subsequent cooldown changes.
+    const shot = this.impacts.shots.get(t.id)
+    const age = shot?.age ?? 0
+    const recoil = !shot ? 0 : age < 9 ? 1 - (age / 9) ** 1.6 : -0.1 * Math.sin(((age - 9) * PI) / 5)
+    const hit = this.impacts.hits.get(t.id)
+    const heat = hit ? (1 - hit.age / 11) ** 2 : 0
+    const kick = hit ? 0.065 * heat * Math.cos(hit.age * 0.94) : 0
+    const fireDir = shot?.ev.dir ?? t.dir,
+      hitDir = hit?.ev.dir ?? t.dir
+    const pull = recoil * 0.046
+    model.base.position.set(DX[hitDir] * kick - DX[fireDir] * pull, 0, DZ[hitDir] * kick - DZ[fireDir] * pull)
+    model.barrel.position.z = recoil * 0.216
+    model.turret.position.z = 0.024 + recoil * 0.052
+    for (const mat of object.surfaces) {
+      if (hit) mat.emissive.setHex(hit.shield ? 0x43eaff : 0xffce83)
+      mat.emissiveIntensity = heat * 1.45
+    }
     model.trackMesh.position.z = t.moving ? ((game.tick % 5) - 2) * 0.017 : 0
     model.armor.forEach((panel, n) => (panel.visible = t.hp > n + 1))
     halo.visible = t.shield > 0
@@ -250,6 +267,7 @@ export class Battle {
     this.markerPool.forEach((pool) => pool.forEach((o) => (o.visible = false)))
     this.vehicles.forEach((pool) => pool.forEach((o) => (o.group.visible = false)))
     this.danger = false
+    this.impacts.draw(t, game.tanks)
     for (const tank of game.tanks) this.drawTank(tank, game)
     for (const s of game.shells)
       this.place(s.friendly ? 'shell' : 'hostile', s.x, 0.43, s.z).rotation.y = (-s.dir * PI) / 2
@@ -260,21 +278,6 @@ export class Battle {
     for (const w of game.warnings) {
       this.place('warning', w.x, 0.41, w.z)
       this.place('arrival', w.x, 0.08, w.z).scale.setScalar(0.73 + 0.26 * Math.sin(t * 0.27))
-    }
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const { mesh, velocity, birth, ttl, scale } = this.sparks[i]
-      const age = t - birth,
-        sec = age / 60
-      if (age >= ttl) {
-        this.scene.remove(mesh)
-        this.sparks.splice(i, 1)
-        continue
-      }
-      if (!mesh.userData.origin) mesh.userData.origin = mesh.position.clone()
-      mesh.position.copy(mesh.userData.origin).addScaledVector(velocity, sec)
-      mesh.position.y -= sec * sec * 7.6
-      mesh.rotation.set(11 * sec, 15 * sec, 9 * sec)
-      mesh.scale.setScalar(scale * (1 - age / ttl))
     }
     renderer.render(this.scene, this.camera)
   }

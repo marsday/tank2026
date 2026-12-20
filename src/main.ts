@@ -31,6 +31,7 @@ const harbor = new Harbor(),
   battle = new Battle()
 let screen: Screen = 'menu',
   selection = 0,
+  musicOn = true,
   muted = false
 let entry = { stage: 0, lives: [3], score: 0 },
   game = createGame()
@@ -70,8 +71,12 @@ function resize() {
   dirty = true
 }
 
+function syncMusic() {
+  audio.music?.setPlaying(screen === 'play' && musicOn && !muted)
+}
 function show(next: Screen) {
   screen = next
+  syncMusic()
   held.clear()
   pressed.clear()
   gamepads.reset()
@@ -80,7 +85,9 @@ function show(next: Screen) {
   elapsed = 0
   lastTime = 0
   const inMenu = ['menu', 'guide', 'brief'].includes(screen)
-  ui.innerHTML = (inMenu ? menu(muted, selection) : hud(game, muted)) + dialog(screen, game, selection + 1)
+  ui.innerHTML =
+    (inMenu ? menu(muted, selection, musicOn) : hud(game, muted, musicOn)) +
+    dialog(screen, game, selection + 1)
   refreshPadHints()
   if (!inMenu) updateHUD(game, battle.danger)
   if (ui.querySelector('.shade')) {
@@ -92,6 +99,7 @@ function show(next: Screen) {
 function start() {
   game = createGame(entry.stage, entry.lives, entry.score)
   battle.reset(game)
+  audio.music?.startStage(game.stage)
   show('play')
   audio.play('warning')
 }
@@ -103,14 +111,17 @@ function select(index: number) {
 function refreshTools() {
   const bar = ui.querySelector('.tools')!
   const pause = bar.querySelector('[data-action="pause"]')
-  bar.innerHTML = tools(muted)
+  bar.innerHTML = tools(muted, musicOn)
   if (pause) bar.append(pause)
 }
 function act(id: string) {
   audio.unlock()
-  if (id === 'sound') {
-    muted = !muted
-    audio.setMuted(muted)
+  if (id === 'sound' || id === 'music') {
+    if (id === 'sound') {
+      muted = !muted
+      audio.setMuted(muted)
+    } else musicOn = !musicOn
+    syncMusic()
     audio.play('select')
     refreshTools()
     return
@@ -306,8 +317,8 @@ window.addEventListener('keydown', (e) => {
     if (controls.has(code)) e.preventDefault()
     return
   }
-  if (code === 'KeyM') {
-    act('sound')
+  if (code === 'KeyM' || code === 'KeyN') {
+    act(code === 'KeyM' ? 'sound' : 'music')
     return
   }
   if (code === 'Escape') {
@@ -380,12 +391,14 @@ renderer.setAnimationLoop((time) => {
     if (lastTime) elapsed += Math.min(250, time - lastTime)
     lastTime = time
     while (elapsed >= 1000 / 60) {
+      const intermission = !!game.intermission
       step(game, playerInputs())
+      if (!!game.intermission !== intermission) audio.music?.intermission(!!game.intermission)
       elapsed -= 1000 / 60
       dirty = true
       for (const e of game.events) {
         battle.effects(e, game.tick)
-        audio.play(e.type)
+        audio.play(e.type, e.x)
       }
       if (game.status !== 'playing') {
         settledAt = performance.now()

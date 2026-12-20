@@ -154,7 +154,11 @@ function priority(hit: Collision) {
   return 0
 }
 
-export function advanceShells(game: Game, fired: Set<Shell>, damage: (tank: Tank) => void): boolean {
+export function advanceShells(
+  game: Game,
+  fired: Set<Shell>,
+  damage: (tank: Tank, contact: Point, dir: Dir) => void,
+): boolean {
   let towerHit = false
   // Muzzle travel precedes the regular step. Previously airborne rounds stay
   // still while shots fired together sweep from the centre to the front edge.
@@ -223,23 +227,25 @@ export function advanceShells(game: Game, fired: Set<Shell>, damage: (tank: Tank
             game.bricks[row][col] &= ~bit
             game.events.push({
               type: 'brick',
+              dir: shell.dir,
               x: col + (bit & 5 ? 0.25 : 0.75),
               z: row + (bit & 3 ? 0.25 : 0.75),
             })
             break
           }
           case 'tower':
-            if (!towerHit) game.events.push({ type: 'tower', ...game.tower })
+            if (!towerHit) game.events.push({ type: 'tower', ...game.tower, dir: shell.dir })
             towerHit = true
             break
           case 'steel':
           case 'intercept':
-            game.events.push({ type: target.type, x, z })
+            game.events.push({ type: target.type, x, z, dir: shell.dir })
             break
           case 'tank': {
             const tank = target.tank
-            if (shell.friendly !== Boolean(tank.player) && !tank.shield && tank.hp > 0) damage(tank)
-            else if (tank.hp > 0) game.events.push({ type: 'hit', x, z })
+            if (tank.hp <= 0) break
+            if (shell.friendly !== Boolean(tank.player) && !tank.shield) damage(tank, { x, z }, shell.dir)
+            else game.events.push({ type: 'hit', x, z, dir: shell.dir, tankId: tank.id })
             break
           }
         }

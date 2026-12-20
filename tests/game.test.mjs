@@ -56,8 +56,25 @@ test('A02 · turning and firing in one tick uses the new heading, even at a wall
   Object.assign(tank, { x: 5.6, z: 4.5 }) // touching the left steel pier
   step(game, [{ dir: 1, fire: true }])
   assert.deepEqual([tank.x, tank.z, tank.dir], [5.6, 4.5, 1])
-  assert.ok(game.events.some((e) => e.type === 'steel'))
+  assert.ok(game.events.some((e) => e.type === 'fire' && e.tankId === tank.id && e.dir === 1))
+  assert.ok(game.events.some((e) => e.type === 'steel' && e.dir === 1))
   assert.equal(game.shells.length, 0)
+})
+
+test('Impact feedback follows the incoming shell at the surface and the final blast at the tank center', () => {
+  const game = range()
+  Object.assign(player(game), { x: 2.5, z: 7.5 })
+  const target = addEnemy(game, 'heavy', 4.5, 7.5)
+  target.hp = 2
+  for (const type of ['hit', 'kill']) {
+    game.shells.push(shell(4, 7.5, 1, true))
+    step(game, [idle])
+    const impact = game.events.find((event) => event.type === type)
+    assert.equal(impact.tankId, target.id)
+    assert.equal(impact.dir, 1)
+    assert.ok(Math.abs(impact.x - (type === 'hit' ? target.x - 0.45 : target.x)) < 1e-6)
+    assert.equal(impact.z, type === 'hit' ? 7.5 : target.z)
+  }
 })
 
 test('A03 · snap only when turning within tolerance, never on straight travel', () => {

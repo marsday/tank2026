@@ -8,6 +8,10 @@ const symbols = {
   right: '<path d="m5 5 7 7-7 7m8-14 7 7-7 7" stroke-width="3"/>',
   play: '<path d="M6 4v16l14-8Z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  music:
+    '<path d="M9 18V6l12-3v12M9 10l12-3"/><g fill="currentColor"><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></g>',
+  musicOff:
+    '<path d="M9 18v-5m0-7 12-3v12m-7-6 7-2M3 3l18 18"/><ellipse cx="6" cy="18" rx="3" ry="2.5" fill="currentColor"/>',
   volume:
     '<path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-12a11 11 0 0 1 0 16"/>',
   mute: '<path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor"/><path d="m16 9 6 6m0-6-6 6"/>',

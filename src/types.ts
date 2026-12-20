@@ -51,6 +51,8 @@ export interface Level {
   interval: number
 }
 export interface GameEvent extends Point {
+  dir?: Dir // shell travel direction, including on the impact tick
+  tankId?: number // firing or struck vehicle
   type:
     | 'fire'
     | 'enemyFire'

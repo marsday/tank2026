@@ -1,7 +1,17 @@
 import { enemyInput } from './ai.ts'
 import { levels, STATS } from './levels.ts'
 import { advanceShells, canPlace, firstTarget, moveTank } from './physics.ts'
-import { DX, DZ, type Game, type Input, type Point, type Shell, type Spawn, type Tank } from './types.ts'
+import {
+  DX,
+  DZ,
+  type Dir,
+  type Game,
+  type Input,
+  type Point,
+  type Shell,
+  type Spawn,
+  type Tank,
+} from './types.ts'
 
 export interface State extends Game {
   nextId: number
@@ -221,26 +231,32 @@ function shoot(game: State, tank: Tank, fired: Set<Shell>) {
   if (tank.player) game.lastShot[tank.player - 1] = game.tick
   tank.cooldown = tank.kind === 'player' ? (tank.boost ? 15 : 24) : STATS[tank.kind].interval
   tank.aim = 0
-  game.events.push({ type: tank.player ? 'fire' : 'enemyFire', x: x + 0.4 * DX[dir], z: z + 0.4 * DZ[dir] })
+  game.events.push({
+    type: tank.player ? 'fire' : 'enemyFire',
+    x: x + 0.4 * DX[dir],
+    z: z + 0.4 * DZ[dir],
+    dir,
+    tankId: tank.id,
+  })
 }
 
-function damage(game: State, tank: Tank) {
-  const { x, z } = tank
+function damage(game: State, tank: Tank, contact: Point, dir: Dir) {
+  const { x, z, id: tankId } = tank
   if (--tank.hp > 0) {
-    game.events.push({ type: 'hit', x, z })
+    game.events.push({ type: 'hit', ...contact, dir, tankId })
   } else if (tank.kind === 'player') {
     const i = tank.player - 1
     const player = game.players[i]
     player.lives--
     player.respawn = player.lives > 0 ? 120 : 0
     game.diedAt[i] = game.tick
-    game.events.push({ type: 'death', x, z })
+    game.events.push({ type: 'death', x, z, dir, tankId })
   } else {
     game.remaining--
     game.kills[tank.kind]++
     game.score += STATS[tank.kind].score
     if (tank.drop) game.pickups.push({ x, z, kind: tank.drop, ticks: 600 })
-    game.events.push({ type: 'kill', x, z })
+    game.events.push({ type: 'kill', x, z, dir, tankId })
   }
 }
 
@@ -276,7 +292,7 @@ export function step(game: State, inputs: Input[]): void {
   collect(game)
   const fired = new Set<Shell>()
   for (const tank of shooters) shoot(game, tank, fired)
-  const towerHit = advanceShells(game, fired, (tank) => damage(game, tank))
+  const towerHit = advanceShells(game, fired, (tank, contact, dir) => damage(game, tank, contact, dir))
   game.tanks = game.tanks.filter((t) => t.hp > 0)
   if (towerHit) game.status = 'destroyed'
   else if (game.players.every((p) => p.lives === 0)) game.status = 'eliminated'

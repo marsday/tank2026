@@ -802,6 +802,24 @@ h2 {
     font-size: 18px;
   }
 }
+@media (max-width: 365px) {
+  .scorebar {
+    padding: 0 6px;
+  }
+  .scorebar .tools {
+    gap: 4px;
+  }
+  .scorebar .tool {
+    width: 32px;
+  }
+  .stats {
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .stats strong {
+    font-size: 18px;
+  }
+}
 @media (max-aspect-ratio: 97/100) and (pointer: coarse) {
   .touch {
     display: flex;

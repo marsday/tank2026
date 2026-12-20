@@ -5,9 +5,10 @@ import { icon, type Icon } from './icons.ts'
 export function tool(id: string, label: string, symbol: Icon) {
   return `<button class="tool" data-action="${id}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`
 }
-export function tools(muted: boolean) {
+export function tools(muted: boolean, musicOn: boolean) {
   const full = !!document.fullscreenElement
   return (
+    tool('music', musicOn ? '关闭背景音乐 (N)' : '开启背景音乐 (N)', musicOn ? 'music' : 'musicOff') +
     tool('sound', muted ? '开启声音' : '关闭声音', muted ? 'mute' : 'volume') +
     (document.fullscreenEnabled ? tool('full', full ? '退出全屏' : '全屏', full ? 'shrink' : 'expand') : '')
   )
@@ -15,11 +16,11 @@ export function tools(muted: boolean) {
 export function keys(...labels: string[]) {
   return labels.map((key) => `<kbd>${key}</kbd>`).join(' ')
 }
-export function menu(muted: boolean, selection: number) {
+export function menu(muted: boolean, selection: number, musicOn: boolean) {
   return `<section class="menu">
     <header class="mast">
       <div class="brand"><svg class="logo" viewBox="0 0 50 36" fill="currentColor" aria-hidden="true"><path d="M14 15 19 6h16l3 3h11v5H37v2H14ZM8 19h33l4 5-6 8H12l-5-7Zm7 5 2 3h19l2-3Z" fill-rule="evenodd"/><path d="M4 10h9l-2 4H4zm-4 9h6l-1 4H0zm1 9h6l2 4H1z"/></svg><strong>TANK <em>2026</em></strong></div>
-      <div class="tools">${tools(muted)}</div>
+      <div class="tools">${tools(muted, musicOn)}</div>
     </header>
     <div class="menu-body">
       <h1>潮港<span>防线</span></h1>
@@ -113,7 +114,7 @@ export function dialog(screen: Screen, g: Game, party: number) {
         <p><b>守住信标塔</b>消灭三波敌军。基地被击毁或全员零命即失败。我方炮弹也会摧毁基地。</p>
         <p><b>转向即瞄准</b>按住开火键连续射击。敌我炮弹相遇会抵消。砖墙可以分块击穿，钢墩能挡弹，水面只能挡车。</p>
         <p><b>截获补给</b>带星标的敌车会掉落 <strong>S</strong> 护盾或 <strong>»</strong> 速射增压。触碰即可拾取。</p>
-        <p><b>临时离开</b>按 Esc 暂停或继续。按 M 开关音效，按 V 切换俯视角度。</p>
+        <p><b>快捷操作</b>Esc 暂停或继续，V 切换视角，N 开关背景音乐，M 全部静音或恢复。</p>
       </div>`,
         action('back', '返回主菜单', 'back', true),
         true,
@@ -176,14 +177,14 @@ export function dialog(screen: Screen, g: Game, party: number) {
   }
 }
 
-export function hud(g: Game, muted: boolean) {
+export function hud(g: Game, muted: boolean, musicOn: boolean) {
   return `<section class="hud">
     <header class="scorebar">
       <div class="stage"><em>${two(g.stage + 1)}</em><b>${g.level.name}</b></div>
       <div class="stats">
         <div>波次 <strong id="wave"></strong></div><div>剩余敌军 <strong id="left"></strong></div><div>得分 <strong id="score"></strong></div>
       </div>
-      <div class="tools">${tools(muted)}${tool('pause', '暂停 (Esc)', 'pause')}</div>
+      <div class="tools">${tools(muted, musicOn)}${tool('pause', '暂停 (Esc)', 'pause')}</div>
     </header>
     <div class="strip"><div class="lives" id="p1"></div>
     <div id="notice" aria-live="polite"></div>
