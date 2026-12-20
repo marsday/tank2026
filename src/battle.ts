@@ -155,17 +155,21 @@ export class Battle {
     this.danger = false
   }
 
-  resize(width: number, height: number, top: number, bottom: number) {
+  resize(width: number, height: number, top: number, bottom: number, side: number) {
     const a = ((this.overhead ? 90 : 70) * PI) / 180
-    const scale = Math.min(width / 16.65, (height - top - bottom) / (12.35 * Math.sin(a)))
+    const scale = Math.min((width - side) / 16.65, (height - top - bottom) / (12.35 * Math.sin(a)))
+    // Keep the original center on wide screens. On narrow ones, reserve the
+    // right-hand strip for the roster without hiding any part of the battlefield.
+    const center = Math.min(width / 2, width - side - 8.325 * scale)
     const cam = this.camera
-    cam.left = -width / scale / 2
-    cam.right = -cam.left
+    cam.left = -center / scale
+    cam.right = (width - center) / scale
     cam.top = ((height + top - bottom) * 0.5) / scale
     cam.bottom = cam.top - height / scale
     cam.position.set(7.5, 30 * Math.sin(a), 5.5 + 30 * Math.cos(a))
     cam.rotation.x = -a
     cam.updateProjectionMatrix()
+    return { right: center + 7.76 * scale, top: (height + top - bottom) / 2 - 5.76 * scale * Math.sin(a) }
   }
 
   effects(ev: GameEvent, tick: number) {

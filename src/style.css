@@ -603,6 +603,44 @@ h2 {
   height: clamp(58px, 9vh, 92px);
   border-bottom: 1px solid #6594ac6e;
 }
+.enemy-panel {
+  /* Reserve the original rows for the entire stage so the panel never jumps on a kill. */
+  --unit: min(clamp(14px, 2.05vw, 34px), calc(var(--room) / (var(--rows) * 1.12 + 2.5)));
+  position: absolute;
+  width: max-content;
+  padding: 0 0.39em 0.43em;
+  font-size: var(--unit);
+  border: 1px solid #baddff59;
+  border-top: 0.14em solid #ff7655;
+  border-radius: 0.3em;
+  background: linear-gradient(#1a3047fa, #0e1c2ef2);
+  box-shadow: 0 4px 12px #0815285e;
+  color: #ff8563;
+}
+.enemy-panel b {
+  display: block;
+  text-align: center;
+  border-bottom: 1px solid #bedaff33;
+  line-height: 2.2;
+  color: #f3f7ff;
+  font-size: clamp(10px, 0.59em, 17px);
+  letter-spacing: 0.12em;
+  padding-left: 0.12em;
+  white-space: nowrap;
+}
+#enemy-icons {
+  display: grid;
+  grid-template-columns: repeat(2, 1.1em);
+  grid-template-rows: repeat(var(--rows), 1.12em);
+  justify-content: center;
+  justify-items: center;
+  align-items: center;
+  margin-top: 0.29em;
+}
+#enemy-icons .icon {
+  width: 0.89em;
+  height: 0.89em;
+}
 .stage,
 .stats,
 .stats div,

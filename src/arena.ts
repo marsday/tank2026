@@ -54,11 +54,16 @@ export function arena(game: Game) {
     p = new Parts(),
     sea = new Parts()
   const rand = randomStream(90 + game.stage)
-  const stones = [
+  const palettes = [
     [0xa6b2b6, 0x9faeb3, 0x9dabb0],
     [0x86aaa9, 0x95b8b5, 0x90b1af],
     [0xbbae9d, 0xb6ad9e, 0xb5a997],
-  ][game.stage]
+    [0x98b2c5, 0x91aabd, 0x9bb5c8],
+    [0xb6b69c, 0xb1b196, 0xbdbda3],
+    [0xa5a2af, 0x9d9cab, 0xaba8b5],
+    [0x92b4a0, 0x8aab99, 0x98b9a6],
+  ]
+  const stones = palettes[game.stage % palettes.length]
   const brick = masonry(),
     steelPlate = steelBlock()
   const walls: { x: number; z: number; half: number; mesh: T.Mesh; normal: T.Material; faded: T.Material }[] =

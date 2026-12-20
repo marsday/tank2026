@@ -111,7 +111,7 @@ export function dialog(screen: Screen, g: Game, party: number) {
         '作战指南',
         `${controls(true)}
       <div class="manual">
-        <p><b>守住信标塔</b>消灭三波敌军。基地被击毁或全员零命即失败。我方炮弹也会摧毁基地。</p>
+        <p><b>守住信标塔</b>共 ${levels.length} 关，每关三波。右侧每个图标代表一辆尚未消灭的敌车。基地被击毁或全员零命即失败，我方炮弹也会摧毁基地。</p>
         <p><b>转向即瞄准</b>按住开火键连续射击。敌我炮弹相遇会抵消。砖墙可以分块击穿，钢墩能挡弹，水面只能挡车。</p>
         <p><b>截获补给</b>带星标的敌车会掉落 <strong>S</strong> 护盾或 <strong>»</strong> 速射增压。触碰即可拾取。</p>
         <p><b>快捷操作</b>Esc 暂停或继续，V 切换视角，N 开关背景音乐，M 全部静音或恢复。</p>
@@ -121,8 +121,8 @@ export function dialog(screen: Screen, g: Game, party: number) {
       )
     case 'brief':
       return panel(
-        `STAGE 01　 /　${party === 1 ? '单人作战' : '双人合作'}`,
-        '干船坞',
+        `STAGE 01 / ${levels.length}　 ·　${party === 1 ? '单人作战' : '双人合作'}`,
+        levels[0].name,
         `
       <p>守住港口信标塔，消灭来袭的三波敌军。</p>
       ${controls(party === 2)}
@@ -132,7 +132,7 @@ export function dialog(screen: Screen, g: Game, party: number) {
       )
     case 'pause':
       return panel(
-        `STAGE ${two(g.stage + 1)}　 /　${g.level.name}`,
+        `STAGE ${two(g.stage + 1)} / ${levels.length}　 ·　${g.level.name}`,
         '作战暂停',
         `<p>第 ${g.wave + 1} 波　 ·　剩余 ${g.remaining} 辆　 ·　得分 ${g.score}</p><div class="pad-info" aria-live="polite"></div>`,
         action('resume', '继续作战', 'play', true) +
@@ -161,7 +161,7 @@ export function dialog(screen: Screen, g: Game, party: number) {
         g.kills.scout * STATS.scout.score +
         g.kills.heavy * STATS.heavy.score
       return panel(
-        `STAGE ${two(g.stage + 1)}　 /　${g.level.name}`,
+        `STAGE ${two(g.stage + 1)} / ${levels.length}　 ·　${g.level.name}`,
         win ? (last ? '战役胜利' : '关卡胜利') : g.status === 'destroyed' ? '信标塔被毁' : '全员阵亡',
         `<p>巡逻车 × ${g.kills.patrol}　 突击车 × ${g.kills.scout}　 重装车 × ${g.kills.heavy}</p>
         <div class="tally"><span>本关得分 <b>+${earned}</b></span><span>累计得分 <b>${g.score}</b></span></div>`,
@@ -178,6 +178,7 @@ export function dialog(screen: Screen, g: Game, party: number) {
 }
 
 export function hud(g: Game, muted: boolean, musicOn: boolean) {
+  const rows = Math.ceil(g.level.waves.flat().length / 2)
   return `<section class="hud">
     <header class="scorebar">
       <div class="stage"><em>${two(g.stage + 1)}</em><b>${g.level.name}</b></div>
@@ -186,6 +187,9 @@ export function hud(g: Game, muted: boolean, musicOn: boolean) {
       </div>
       <div class="tools">${tools(muted, musicOn)}${tool('pause', '暂停 (Esc)', 'pause')}</div>
     </header>
+    <aside class="enemy-panel" aria-hidden="true" style="--rows:${rows}">
+      <b>敌军</b><div id="enemy-icons"></div>
+    </aside>
     <div class="strip"><div class="lives" id="p1"></div>
     <div id="notice" aria-live="polite"></div>
     ${g.players.length === 2 ? '<div class="lives" id="p2"></div>' : '<div class="hints"></div>'}
@@ -202,8 +206,12 @@ export function updateHUD(g: Game, danger: boolean) {
       element.dataset.value = html
     }
   }
-  set('wave', `${two(g.wave + 1)}<small> / 03</small>`)
+  set('wave', `${two(g.wave + 1)}<small> / ${two(g.level.waves.length)}</small>`)
   set('left', two(g.remaining))
+  const icons = document.getElementById('enemy-icons')!
+  const delta = g.remaining - icons.childElementCount
+  if (delta > 0) icons.insertAdjacentHTML('beforeend', icon('enemy').repeat(delta))
+  while (icons.childElementCount > g.remaining) icons.lastElementChild!.remove()
   set('score', String(g.score).padStart(6, '0'))
   set(
     'notice',

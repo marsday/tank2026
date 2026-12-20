@@ -60,14 +60,19 @@ function resize() {
   renderer.setSize(width, height, false)
   harbor.resize(width, height)
   const header = ui.querySelector('.scorebar'),
-    footer = ui.querySelector('.strip')
-  if (header && footer)
-    battle.resize(
-      width,
-      height,
-      header.getBoundingClientRect().bottom,
-      height - footer.getBoundingClientRect().top,
-    )
+    footer = ui.querySelector('.strip'),
+    panel = ui.querySelector<HTMLElement>('.enemy-panel')
+  if (header && footer && panel) {
+    const top = header.getBoundingClientRect().bottom
+    const bottom = height - footer.getBoundingClientRect().top
+    const room = height - top - bottom
+    panel.style.setProperty('--room', `${room * 0.89}px`)
+    const margin = Math.min(24, width * 0.02)
+    const board = battle.resize(width, height, top, bottom, panel.offsetWidth + margin)
+    const x = Math.min(width - margin - panel.offsetWidth, board.right + 2 * margin)
+    panel.style.left = `${x}px`
+    panel.style.top = `${Math.max(top + 4, Math.min(board.top, height - bottom - panel.offsetHeight - 4))}px`
+  }
   dirty = true
 }
 

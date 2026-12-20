@@ -189,7 +189,8 @@ export class BattleMusic {
 
   startStage(stage: number) {
     // Enter on a different downbeat in each harbor.
-    this.offset = ([0, 8, 24][stage] * BAR) / RATE
+    const openings = [0, 8, 24, 4, 20, 12, 28]
+    this.offset = (openings[stage % openings.length] * BAR) / RATE
     this.intermission(false)
   }
 

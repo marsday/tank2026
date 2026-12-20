@@ -2,6 +2,8 @@ const tank =
   '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 11 7 5h10l1 2h6v2h-6v2H4Zm-2 1h18l3 3-3 5H4l-4-5Zm3 3 1 2h12l1-2Z"/>'
 const symbols = {
   tank,
+  enemy:
+    '<g fill="currentColor" stroke="none"><rect x="1" y="2" width="4" height="17" rx="1"/><rect x="19" y="2" width="4" height="17" rx="1"/><path d="M6.5 3h11v14h-11z"/><circle cx="12" cy="11" r="4.5" stroke="#142739" stroke-width="1.8"/><path d="M10.5 11h3v12h-3z"/></g>',
   gamepad:
     '<path d="M8 6h8q4 0 5 5l1 5q.4 4-3 2l-3-3H8l-3 3q-3.4 2-3-2l1-5q1-5 5-5Z"/><path d="M6 10.5h4M8 8.5v4m7-1v.2m2.5-2.5v.2"/>',
   duo: `<g transform="translate(7 -2) scale(.72)">${tank}</g><g transform="translate(0 8) scale(.76)">${tank}</g>`,
