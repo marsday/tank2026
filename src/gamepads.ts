@@ -15,6 +15,36 @@ const commands = [
   [0, 'confirm'],
 ] as const
 
+// Edge on macOS exposes the Xiaomi Bluetooth Gamepad as raw HID. Translate
+// only this layout, before applying the usual press, hold and reset rules.
+const xiaomiId = /\bVendor:\s*2717\s+Product:\s*3144\b/i
+const xiaomiButtons = [
+  [0, 0], // A
+  [1, 1], // B
+  [3, 2], // X
+  [4, 3], // Y
+  [9, 7], // RT
+  [11, 9], // Start
+] as const
+const [up, right, down, left] = dpad.map((i) => 1 << i)
+const hatDirections = [up, up | right, right, right | down, down, down | left, left, left | up]
+
+function buttonMask(pad: Gamepad) {
+  let mask = 0
+  for (let i = 0; i < 16; i++) {
+    const button = pad.buttons[i]
+    if (button?.pressed || button?.value > 0.5) mask |= 1 << i
+  }
+  if (pad.mapping === 'standard') return mask
+
+  let mapped = 0
+  for (const [raw, standard] of xiaomiButtons) if (mask & (1 << raw)) mapped |= 1 << standard
+  // Eight clockwise positions from -1 to +1. Zero at startup and >1 on release are neutral.
+  const hat = pad.axes[9]
+  if (hat && Math.abs(hat) <= 1) mapped |= hatDirections[Math.round(((hat + 1) * 7) / 2)]
+  return mapped
+}
+
 function stickDirection(x: number, y: number, previous: Dir | null): Dir | null {
   const dx = Math.abs(x),
     dy = Math.abs(y)
@@ -96,11 +126,7 @@ class Controller {
   }
 
   sample(pad: Gamepad, now: number): PadAction | null {
-    let buttons = 0
-    for (let i = 0; i < 16; i++) {
-      const button = pad.buttons[i]
-      if (button?.pressed || button?.value > 0.5) buttons |= 1 << i
-    }
+    const buttons = buttonMask(pad)
     const pressed = buttons & ~this.buttons
     this.buttons = buttons
     this.blocked &= buttons
@@ -162,7 +188,13 @@ export class Gamepads {
       source = 0,
       changed = false
     const disconnected: number[] = []
-    const available = pads.filter((pad): pad is Gamepad => !!pad?.connected && pad.mapping === 'standard')
+    const available: Gamepad[] = []
+    let unsupported = false
+    for (const pad of pads) {
+      if (!pad?.connected) continue
+      if (pad.mapping === 'standard' || (pad.mapping === '' && xiaomiId.test(pad.id))) available.push(pad)
+      else unsupported = true
+    }
     // Keep existing assignments even when a browser reuses a lower device index.
     for (const [i, controller] of this.slots.entries()) {
       if (!controller) continue
@@ -184,6 +216,6 @@ export class Gamepads {
       this.slots[i] = new Controller(available.shift()!)
       changed = true
     }
-    return { action, source, changed, disconnected }
+    return { action, source, changed, disconnected, unsupported }
   }
 }

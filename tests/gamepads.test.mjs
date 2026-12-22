@@ -21,6 +21,64 @@ function pad(index, buttons = [], x = 0, y = 0) {
   }
 }
 
+// Edge on macOS reports the Xiaomi D-pad as a hat on axis 9.
+function xiaomi(buttons = [], hat = 0, x = 0, y = 0) {
+  const raw = pad(1, buttons)
+  return {
+    ...raw,
+    id: '小米蓝牙手柄 (Vendor: 2717 Product: 3144)',
+    mapping: '',
+    buttons: raw.buttons.slice(0, 16),
+    axes: [x, y, 0, 0, 0, 0, 0, -1, 0, hat, 0, 0],
+  }
+}
+
+test('Gamepads · a raw Xiaomi pad and a standard Pro Controller use independent layouts', () => {
+  const input = new Gamepads()
+  const pro = (buttons) => ({ ...pad(0, buttons), id: 'Pro Controller' })
+  assert.equal(input.poll([pro(), xiaomi()]).unsupported, false)
+  assert.deepEqual(input.numbers, [1, 2])
+  for (const [button, action] of [
+    [0, 'confirm'],
+    [1, 'back'],
+    [3, 'swap'],
+    [4, 'view'],
+    [11, 'pause'],
+  ]) {
+    input.poll([pro(), xiaomi()])
+    const result = input.poll([pro(), xiaomi([button])])
+    assert.equal(result.source, 1)
+    assert.equal(result.action, action)
+    assert.equal(input.read(1).fire, button === 0)
+  }
+  assert.equal(input.poll([pro([7, 14]), xiaomi([9], 0, 1)]).action, null)
+  assert.deepEqual(input.read(0), { dir: 3, fire: true })
+  assert.deepEqual(input.read(1), { dir: 1, fire: true })
+  input.poll([pro(), xiaomi([7])])
+  assert.deepEqual(input.read(1), idle)
+})
+
+test('Gamepads · Xiaomi hat overrides the stick and returns to neutral on release', () => {
+  const input = new Gamepads()
+  input.poll([null, xiaomi()])
+  for (const [hat, dir] of [[-1, 0], [-3 / 7, 1], [1 / 7, 2], [5 / 7, 3], [1, 0]]) {
+    input.poll([null, xiaomi([], hat, 0, 1)])
+    assert.equal(input.read(0).dir, dir)
+  }
+  input.poll([null, xiaomi([], 3.2857)])
+  assert.deepEqual(input.read(0), idle)
+})
+
+test('Gamepads · standard Xiaomi mapping takes precedence and unknown raw pads stay unassigned', () => {
+  const input = new Gamepads()
+  const standard = (buttons) => ({ ...pad(0, buttons), id: xiaomi().id })
+  const unknown = { ...xiaomi(), id: 'Unknown (Vendor: 1234 Product: 5678)' }
+  assert.equal(input.poll([standard(), unknown]).unsupported, true)
+  assert.deepEqual(input.numbers, [1, null])
+  assert.equal(input.poll([standard([9]), unknown]).action, 'pause')
+  assert.deepEqual(input.read(0), idle)
+})
+
 test('Gamepads · menu buttons generate one action per press, never on connection', () => {
   const input = new Gamepads()
   assert.equal(input.poll([pad(0, [0])]).action, null)

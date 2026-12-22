@@ -59,7 +59,7 @@ export function updatePadHints(
   const count = numbers.filter(Boolean).length
   if (menuHints) {
     menuHints.innerHTML = count
-      ? `<span class="hint connected">${icon('gamepad')}${count} 只手柄已连接</span><span class="hint">${keys('Y / △')} 指南</span><span class="hint">${keys('A / ×')} 确认</span>`
+      ? `<span class="hint connected">${icon('gamepad')}${count} 只手柄已连接</span><span class="hint">${error || `${keys('Y / △')} 指南`}</span><span class="hint">${keys('A / ×')} 确认</span>`
       : `<span class="hint">${icon('gamepad')}${error || '按手柄任意键连接'}</span><span class="hint">${keys('↑', '↓')} 选择</span><span class="hint">${keys('Enter')} 确认</span>`
   }
   const hudHints = document.querySelector<HTMLElement>('.strip .hints')
@@ -86,7 +86,7 @@ export function updatePadHints(
     !guide && party === 2 && assignments.length
       ? `<button data-action="swap">${keys('X / □')} 换位</button>`
       : ''
-  const status = assignments.length ? assignments.join('　') : error || '按手柄任意键连接'
+  const status = [...assignments, error].filter(Boolean).join('　') || '按手柄任意键连接'
   const buttons =
     guide || assignments.length
       ? `<span>左摇杆或十字键移动，按住 A / × 或 RT / R2 连射</span>

@@ -250,12 +250,8 @@ function pollGamepads() {
     canPoll = false
   }
   const inMenu = screen === 'menu' || screen === 'guide'
-  const { action, source, changed, disconnected } = gamepads.poll(pads, inMenu ? 2 : selection + 1)
-  const hint = !canPoll
-    ? '当前页面无法读取手柄'
-    : pads.some((pad) => pad?.connected && pad.mapping !== 'standard')
-      ? '仅支持标准映射手柄'
-      : ''
+  const { action, source, changed, disconnected, unsupported } = gamepads.poll(pads, inMenu ? 2 : selection + 1)
+  const hint = !canPoll ? '当前页面无法读取手柄' : unsupported ? '有手柄键位未适配' : ''
   if (inMenu && changed && !gamepads.assigned[0] && gamepads.assigned[1]) gamepads.swap()
   if (changed || hint !== padHint) {
     padHint = hint
